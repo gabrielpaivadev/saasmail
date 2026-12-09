@@ -3,15 +3,50 @@ import { exports } from "cloudflare:workers";
 import { applyMigrations, cleanDb, getDb } from "./helpers";
 import { appSettings } from "../db/app-settings.schema";
 import { applyPermissionsPolicyToHtml } from "../index";
+import { Jar, createUserWithPassword, signIn } from "./mcp-helpers";
+
+const ADMIN = {
+  name: "Owner",
+  email: "owner@saasmail.test",
+  password: "correct-horse-battery",
+};
+
+let sessionCookie = "";
 
 beforeEach(async () => {
   await applyMigrations();
   await cleanDb();
+  await createUserWithPassword(ADMIN, "admin");
+  const jar = new Jar();
+  await signIn(jar, ADMIN);
+  sessionCookie = jar.header;
+});
+
+function getConfig(cookie?: string) {
+  return exports.default.fetch(
+    "http://localhost/api/config",
+    cookie ? { headers: { cookie } } : undefined,
+  );
+}
+
+describe("GET /api/config", () => {
+  it("returns only the login page's branding to an anonymous caller", async () => {
+    const res = await getConfig();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+
+    expect(typeof body.brandName).toBe("string");
+    // Deployment fingerprinting (pentest #28): the anonymous response must not
+    // reveal the passkey policy or whether WebMCP is enabled.
+    expect(body).not.toHaveProperty("passkeyRequired");
+    expect(body).not.toHaveProperty("webmcpEnabled");
+    expect(Object.keys(body).sort()).toEqual(["brandName"]);
+  });
 });
 
 describe("GET /api/config webmcpEnabled", () => {
   it("defaults to true when app_settings has no webmcp_enabled row", async () => {
-    const res = await exports.default.fetch("http://localhost/api/config");
+    const res = await getConfig(sessionCookie);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { webmcpEnabled: boolean };
     expect(body.webmcpEnabled).toBe(true);
@@ -25,7 +60,7 @@ describe("GET /api/config webmcpEnabled", () => {
       updatedAt: Date.now(),
     });
 
-    const res = await exports.default.fetch("http://localhost/api/config");
+    const res = await getConfig(sessionCookie);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { webmcpEnabled: boolean };
     expect(body.webmcpEnabled).toBe(false);
@@ -39,7 +74,7 @@ describe("GET /api/config webmcpEnabled", () => {
       updatedAt: Date.now(),
     });
 
-    const res = await exports.default.fetch("http://localhost/api/config");
+    const res = await getConfig(sessionCookie);
     const body = (await res.json()) as { webmcpEnabled: boolean };
     expect(body.webmcpEnabled).toBe(true);
   });

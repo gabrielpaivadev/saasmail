@@ -111,16 +111,16 @@ describe("setup code", () => {
     }
   });
 
-  it("codeRequired is false once an admin exists, and setup stays closed", async () => {
+  it("keeps setup closed once an admin exists, without disclosing the code state", async () => {
     const hash = await setupCodeHash(CODE);
     expect(
       (await call(hash, "/api/setup", { ...admin, code: CODE })).status,
     ).toBe(200);
-    const s = (await (await call(hash, "/api/setup/status")).json()) as {
-      setupRequired: boolean;
-      codeRequired: boolean;
-    };
-    expect(s).toEqual({ setupRequired: false, codeRequired: false });
+    // The status is admin-only once the instance is configured (pentest #28),
+    // so an anonymous probe learns nothing — not even whether a code is set.
+    const s = await call(hash, "/api/setup/status");
+    expect(s.status).toBe(401);
+    expect(await s.json()).toEqual({ error: "Unauthorized" });
     // User count is checked before the code.
     const again = await call(hash, "/api/setup", admin);
     expect(again.status).toBe(403);
