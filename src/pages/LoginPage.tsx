@@ -20,8 +20,10 @@ export default function LoginPage() {
     (async () => {
       try {
         const res = await fetch("/api/setup/status");
-        const data = (await res.json()) as { setupRequired: boolean };
-        if (!cancelled) setSetupRequired(data.setupRequired);
+        const data = (await res.json()) as { setupRequired?: boolean };
+        // A configured instance answers 401 to anonymous callers; that means
+        // setup is done, so show the login form.
+        if (!cancelled) setSetupRequired(res.ok && data.setupRequired === true);
       } catch {
         if (!cancelled) setSetupRequired(false);
       }

@@ -325,6 +325,12 @@ export async function setupStatus(
 ): Promise<SetupStatus> {
   const url = `${s.baseUrl}/api/setup/status`;
   const res = await ctx.fetchImpl(url, { signal: AbortSignal.timeout(10_000) });
+  // This deployment answers the status anonymously only while no user exists;
+  // once setup is done it is admin-only and an anonymous probe gets 401 (403
+  // for a non-admin session). That is the instance saying "set up already",
+  // not a failed read — reporting it as an error would fail every `verify` on
+  // a configured installation.
+  if (res.status === 401 || res.status === 403) return { setupRequired: false };
   if (!res.ok) throw new Error(`${url} answered HTTP ${res.status}.`);
   return (await res.json()) as SetupStatus;
 }

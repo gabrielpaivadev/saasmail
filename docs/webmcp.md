@@ -54,7 +54,10 @@ same tools still register.
 - **Per-instance toggle.** Set the `app_settings` row with key
   `webmcp_enabled` to the string `false` to stop the UI from registering any
   WebMCP tools; it is exposed to the frontend as `webmcpEnabled` on
-  `GET /api/config` and defaults to `true` when unset.
+  `GET /api/config` and defaults to `true` when unset. That field is only
+  returned to authenticated sessions: the anonymous response carries
+  `brandName` alone, so an unauthenticated caller cannot fingerprint whether
+  the deployment has WebMCP or a passkey gate enabled.
 
 ## Tool list
 

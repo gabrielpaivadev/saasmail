@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { signIn } from "@/lib/auth-client";
 import { WordmarkLarge } from "@/components/Wordmark";
-import { useBranding } from "@/lib/branding";
 
 type Status = "checking" | "available" | "unavailable" | "migration-required";
 
@@ -16,7 +15,6 @@ type SetupStatusResponse = {
 
 export default function OnboardingPage() {
   const navigate = useNavigate();
-  const { passkeyRequired } = useBranding();
   const [status, setStatus] = useState<Status>("checking");
   const [codeRequired, setCodeRequired] = useState(false);
   const [code, setCode] = useState("");
@@ -83,7 +81,10 @@ export default function OnboardingPage() {
         navigate("/login", { replace: true });
         return;
       }
-      window.location.href = passkeyRequired ? "/setup-passkey" : "/";
+      // Full reload: the auth guard then reads `passkeyRequired` from
+      // /api/config with the new session (the anonymous response no longer
+      // carries it) and bounces to /setup-passkey when the server requires it.
+      window.location.href = "/";
     } catch {
       setError("Setup failed");
     } finally {

@@ -65,9 +65,20 @@ const statusRoute = createRoute({
   method: "get",
   path: "/status",
   tags: ["Setup"],
-  description: "Check whether initial setup is required (no users exist).",
+  description: `Check whether initial setup is required (no users exist).
+
+While the instance is unconfigured (zero users) this answers anonymously, because the login page must send the first visitor to /onboarding and there is no admin session to authenticate with yet. Once at least one user exists the instance is configured and the answer is admin-only: the setup state is reconnaissance material (pentest #28) that needs no public airing.`,
   responses: {
     ...json200Response(StatusSchema, "Setup status"),
+    401: {
+      description:
+        "Setup already completed and the caller has no session (the instance's state is not disclosed to anonymous callers)",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    403: {
+      description: "Setup already completed and the caller is not an admin",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
     503: {
       description: "Database migrations have not been applied",
       content: { "application/json": { schema: MigrationRequiredSchema } },
@@ -77,22 +88,34 @@ const statusRoute = createRoute({
 
 setupRouter.openapi(statusRoute, async (c) => {
   const db = c.get("db");
+
+  let count: number;
   try {
-    const count = await countUsers(db);
-    const setupRequired = count === 0;
-    return c.json(
-      {
-        setupRequired,
-        codeRequired: setupRequired && setupCodeRequired(c.env),
-      },
-      200,
-    );
+    count = await countUsers(db);
   } catch (err) {
     if (isMissingUsersTableError(err)) {
       return c.json(MIGRATION_REQUIRED_RESPONSE, 503);
     }
     throw err;
   }
+
+  // Bootstrap stays open — see the route description. A missing `users` table
+  // also means "not set up yet" and is handled above.
+  if (count === 0) {
+    return c.json(
+      { setupRequired: true, codeRequired: setupCodeRequired(c.env) },
+      200,
+    );
+  }
+
+  const session = await createAuth(c.env)
+    .api.getSession({ headers: c.req.raw.headers })
+    .catch(() => null);
+  if (!session) return c.json({ error: "Unauthorized" }, 401);
+  if (session.user.role !== "admin") {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+  return c.json({ setupRequired: false, codeRequired: false }, 200);
 });
 
 const createRouteDef = createRoute({
