@@ -1,6 +1,18 @@
 import { env } from "cloudflare:workers";
 import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 import { applyMigrations, cleanDb, createTestUser, authFetch } from "./helpers";
+import { Jar, createUserWithPassword, signIn } from "./mcp-helpers";
+
+const ADMIN = {
+  name: "Owner",
+  email: "owner@saasmail.test",
+  password: "correct-horse-battery",
+};
+const MEMBER = {
+  name: "Member",
+  email: "member@saasmail.test",
+  password: "member-password-123",
+};
 
 describe("setup router", () => {
   beforeAll(async () => {
@@ -19,13 +31,41 @@ describe("setup router", () => {
       expect(data.setupRequired).toBe(true);
     });
 
-    it("returns setupRequired=false when users exist", async () => {
-      await createTestUser();
+    it("does not disclose the setup state to an anonymous caller once a user exists", async () => {
+      await createUserWithPassword(ADMIN, "admin");
 
       const res = await authFetch("/api/setup/status");
+      expect(res.status).toBe(401);
+      const data = (await res.json()) as {
+        error?: string;
+        setupRequired?: boolean;
+      };
+      expect(data.error).toBe("Unauthorized");
+      expect(data.setupRequired).toBeUndefined();
+    });
+
+    it("returns setupRequired=false for an admin session", async () => {
+      await createUserWithPassword(ADMIN, "admin");
+      const jar = new Jar();
+      await signIn(jar, ADMIN);
+
+      const res = await authFetch("/api/setup/status", {
+        headers: { cookie: jar.header },
+      });
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.setupRequired).toBe(false);
+    });
+
+    it("rejects a non-admin session", async () => {
+      await createUserWithPassword(MEMBER, "member");
+      const jar = new Jar();
+      await signIn(jar, MEMBER);
+
+      const res = await authFetch("/api/setup/status", {
+        headers: { cookie: jar.header },
+      });
+      expect(res.status).toBe(403);
     });
 
     it("tells operators to run production migrations when users table is missing", async () => {

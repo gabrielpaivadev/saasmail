@@ -7,6 +7,10 @@ import { drizzle } from "drizzle-orm/d1";
 import { schema } from "../db/schema";
 import { MCP_SCOPES } from "./scopes";
 import { mcpAudience, oauthIssuer } from "../mcp/resource";
+import {
+  DEFAULT_REGISTRATION_SCOPES,
+  REGISTRABLE_SCOPES,
+} from "../lib/oauthRedirect";
 
 /**
  * Scopes advertised to OAuth clients: the OpenID set plus saasmail's own
@@ -63,10 +67,16 @@ export function createAuth(env?: CloudflareBindings) {
         // MCP clients (Claude, Copilot) self-register on first connect; there
         // is no way to pre-provision them, so RFC 7591 registration is open.
         // Registration only creates a client — it grants no access until a
-        // user completes the login + consent flow.
+        // user completes the login + consent flow. The `redirect_uris` are
+        // pinned by the `/api/auth/oauth2/register` guard in index.ts (the
+        // registry has no validation hook of its own); these two scope lists
+        // are the second half of that guard, kept here so the provider
+        // enforces them even for a caller that skips the middleware.
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
         scopes: OAUTH_SCOPES,
+        clientRegistrationAllowedScopes: [...REGISTRABLE_SCOPES],
+        clientRegistrationDefaultScopes: [...DEFAULT_REGISTRATION_SCOPES],
         // A `resource` outside this list is rejected as invalid_request, and
         // an access token is only issued as a *JWT* when a resource was
         // requested — an opaque token can't be verified locally against JWKS.

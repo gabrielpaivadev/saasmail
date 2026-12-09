@@ -12,6 +12,10 @@ interface Branding {
   webmcpEnabled: boolean;
 }
 
+// `/api/config` only ships `passkeyRequired`/`webmcpEnabled` to authenticated
+// sessions (an anonymous response carrying them fingerprints the deployment —
+// pentest #28). These defaults apply to the anonymous load of the login page,
+// and are replaced by the real values on the reload that follows sign-in.
 const DEFAULT_BRANDING: Branding = {
   passkeyRequired: true,
   brandName: "saasmail",
