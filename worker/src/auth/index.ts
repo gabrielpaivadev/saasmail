@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { schema } from "../db/schema";
 import { MCP_SCOPES } from "./scopes";
 import { mcpAudience, oauthIssuer } from "../mcp/resource";
+import { REGISTRABLE_SCOPES } from "../lib/oauthRedirect";
 
 /**
  * Scopes advertised to OAuth clients: the OpenID set plus saasmail's own
@@ -85,9 +86,17 @@ function buildAuth(env?: CloudflareBindings) {
         // MCP clients (Claude, Copilot) self-register on first connect; there
         // is no way to pre-provision them, so RFC 7591 registration is open.
         // Registration only creates a client — it grants no access until a
-        // user completes the login + consent flow.
+        // user completes the login + consent flow. The `redirect_uris` are
+        // pinned by the `/api/auth/oauth2/register` guard in index.ts (the
+        // registry has no validation hook of its own). Scope metadata is the
+        // guard's second half: the provider validates a registration's
+        // `scope` against `defaultScopes ∪ allowedScopes`, and 1.7 persists
+        // that union as the client's scope regardless of the request. Passing
+        // the catalog as the default (which replaces the `scopes` fallback)
+        // pins exactly what a dynamically registered client may ever hold.
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
+        clientRegistrationDefaultScopes: [...REGISTRABLE_SCOPES],
         // Desktop and CLI MCP clients (Claude Code, Cursor) register an
         // `http://localhost:<port>` callback. better-auth defaults a dynamic
         // registration to a "web" client, which must use https; "infer" makes

@@ -57,6 +57,7 @@ import { injectAllowedInboxes } from "./middleware/inject-allowed-inboxes";
 import { requirePasskey } from "./middleware/require-passkey";
 import { passkeys } from "./db/auth.schema";
 import { isDevEnvironment } from "./lib/is-dev";
+import { validateClientRegistration } from "./lib/oauthRedirect";
 import { registerMcpRoutes } from "./mcp/http";
 import { installRouter } from "./routers/install-router";
 import {
@@ -97,8 +98,11 @@ app.use(
 );
 
 // Paths that don't participate in our session/passkey/inbox pipeline.
-// (BetterAuth handles its own auth at /api/auth/*; setup/invites/health/config
-// are intentionally public.)
+// (BetterAuth handles its own auth at /api/auth/*; setup/invites/unsubscribe/
+// health stay outside it.) `/api/setup/status` and `/api/config` are listed
+// here because they answer unauthenticated bootstrap calls, but both narrow
+// what an anonymous caller gets inside their own handlers — see
+// setup-router.ts and bootstrap-router.ts.
 function isUnauthenticatedPath(path: string): boolean {
   return (
     path.startsWith("/api/auth") ||
@@ -155,6 +159,40 @@ app.post("/api/auth/sign-in/email", async (c, next) => {
         code: "PASSKEY_REQUIRED_FOR_SIGNIN",
       },
       403,
+    );
+  }
+  return next();
+});
+
+// Dynamic client registration (RFC 7591) is open to anonymous callers so MCP
+// clients can self-register, which makes the redirect URI the *only* control
+// over where an authorization code can be delivered. An arbitrary
+// `redirect_uris` lets an attacker register a client pointing at their own
+// domain and collect codes for any user who is tricked into consenting
+// (pentest #19/#27). The provider's registry exposes no validation hook, so
+// this runs ahead of the BetterAuth catch-all and rejects the request before
+// the client is persisted. Scope metadata is validated here too; the provider
+// re-enforces both through `clientRegistrationAllowedScopes` /
+// `clientRegistrationDefaultScopes` in auth/index.ts.
+app.post("/api/auth/oauth2/register", async (c, next) => {
+  let body: unknown;
+  try {
+    body = await c.req.raw.clone().json();
+  } catch {
+    return c.json(
+      {
+        error: "invalid_client_metadata",
+        error_description: "Registration body must be JSON.",
+      },
+      400,
+    );
+  }
+
+  const invalid = validateClientRegistration(body, c.env.BASE_URL);
+  if (invalid) {
+    return c.json(
+      { error: invalid.error, error_description: invalid.description },
+      400,
     );
   }
   return next();
